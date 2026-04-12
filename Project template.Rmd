@@ -1,12 +1,13 @@
 ---
-title: "Project Part X" 
+title: "Do NBA Playoff Teams Take More Three-Point Shots? A 2024-25 Exploratory Analysis"
+author: "Samuel Fuller and Sam Rudikoff"
 fontsize: 12pt
 geometry: margin=1in
 urlcolor: black
 output: pdf_document
 header-includes:
-- \usepackage{setspace}
-- \onehalfspacing
+  - \usepackage{setspace}
+  - \onehalfspacing
 ---
 
 ```{r setup, include=FALSE}
@@ -14,28 +15,190 @@ knitr::opts_chunk$set(echo = TRUE, highlight=FALSE)
 ```
 
 ```{r, echo=FALSE, warning=FALSE, message=FALSE}
-## Use this chunk for reading in packages.
-## Use this chunk for reading in the data, combining the data, and any other major data cleaning that is not relevant to show.
-## Remove the ## before all code.
+# Load required packages
+library(tidyverse)   # dplyr, ggplot2, readr, etc.
+library(knitr)       # kable() for nice tables
+
+# Read the team-level dataset
+nba <- read_csv("nba_2024_25_team_stats.csv")
+
+# Create derived variables:
+#   three_rate = share of field goal attempts from 3-point range
+#   status     = human-readable label for the playoff indicator
+nba <- nba %>%
+  mutate(
+    three_rate = three_pa_pg / fga_pg,
+    status     = factor(
+      ifelse(playoff == 1, "Playoff", "Non-playoff"),
+      levels = c("Non-playoff", "Playoff")
+    )
+  )
 ```
 
-## Section headers 
-### Subsection headers, if using
-Your text.
+**Repository URL:** <https://github.com/[your-org]/[your-repo]>
 
-Linebreaks are created using two spaces at the end of the previous line of text, or using the command \newline.  
-Pagebreaks are created using the command \newpage.  
-Note: These commands execute when knitting, moving the end-of-sentence period in the resulting PDF.
+# Introduction
 
-```{r, echo=FALSE}
-## R code to create and display summaries in part 1. 
-## This R code will not be printed in the PDF.
-## Remove the ## before all code.
+Since the early 2010s the NBA has undergone what analysts commonly call the "three-point revolution": teams have steadily increased the share of their field goal attempts that come from beyond the arc, motivated by the simple arithmetic that a 35% three-point shooter produces more expected points per shot than a 50% two-point shooter. A natural follow-up question is whether this strategic shift is actually associated with team success. If taking more three-pointers is a winning formula, we would expect the teams that made the 2024-25 NBA playoffs to attempt a larger share of their shots from three-point range than the teams that did not.
+
+This report explores that question using team-level shooting data from the 2024-25 NBA regular season. Specifically, we ask:
+
+> *Among NBA teams in the 2024-25 regular season, did teams that made the playoffs take a higher share of their field goal attempts from three-point range (3PA / FGA) than teams that did not?*
+
+We focus on the **share of shots from three-point range**, defined as total three-point attempts divided by total field goal attempts ($\text{3PA} / \text{FGA}$), rather than raw volume or accuracy, because this ratio captures a team's strategic emphasis on the three-point shot independently of pace of play. Part 1 of the project is an exploratory analysis only; we will formally test the difference in a subsequent report.
+
+# Data Summary
+
+**Source and scope.** The data represent the complete population of all 30 NBA teams from the 2024-25 regular season, with per-game shooting totals compiled by Land of Basketball from official NBA box scores. Because the dataset contains every team in the league, it is a population rather than a sample, and no sampling scheme is involved. Each team played all 82 regular-season games, so per-game averages are directly comparable across teams.
+
+**Variables and construction.** For each team we recorded the following regular-season per-game averages: field goal attempts (`fga_pg`), three-point attempts (`three_pa_pg`), three-point makes (`three_pm_pg`), and three-point percentage (`three_pct`). We added two derived variables: `three_rate` = `three_pa_pg` / `fga_pg`, the share of a team's shots that come from three-point range; and `playoff`, a binary indicator equal to 1 for teams that appeared in the 16-team 2025 NBA playoff bracket and 0 otherwise. Teams that entered the bracket by way of the play-in tournament (Miami, Orlando, Golden State, and Memphis) are coded as playoff teams, consistent with the league's own definition of the playoff field.
+
+**Modifications.** No teams were excluded and no rows were edited after collection. The `three_rate` variable is the only derived quantity used in the analysis. Because every team played 82 games, using per-game rates rather than season totals changes none of the comparisons.
+
+**Potential issues.** Three issues are worth flagging. First, a single season is a small amount of data: with only 30 teams and 16 versus 14 in the two groups, any differences we observe are subject to meaningful team-to-team noise. Second, "making the playoffs" is a coarse dichotomy: a team that finishes one game out of the play-in is treated identically to the worst team in the league, even though they may be strategically quite similar. Third, shot selection is only one component of winning; defense, health, roster construction, and schedule strength all matter and are not captured here.
+
+**Fitness for the question.** Despite these limitations, the data are appropriate for the question: the 3PA/FGA ratio is a direct, well-defined measure of a team's strategic commitment to the three-point shot, and the playoff indicator is the exact grouping the question asks about.
+
+# Exploratory Analysis
+
+## Numerical Summary 1: Shot share by playoff status
+
+```{r num-summary-1, echo=FALSE}
+summary_by_status <- nba %>%
+  group_by(status) %>%
+  summarise(
+    n       = n(),
+    mean    = mean(three_rate),
+    median  = median(three_rate),
+    sd      = sd(three_rate),
+    min     = min(three_rate),
+    max     = max(three_rate),
+    .groups = "drop"
+  )
+
+kable(
+  summary_by_status,
+  digits  = 4,
+  caption = "Share of shots from 3-point range (3PA / FGA), 2024-25 NBA regular season, by playoff status."
+)
 ```
 
-```{r}
-## R code to conduct the test in part 2.
-## This R code will be printed in the PDF.
-## Remove the ## before all code.
+## Numerical Summary 2: Top and bottom teams in the league-wide ranking
+
+```{r num-summary-2, echo=FALSE}
+ranked <- nba %>%
+  arrange(desc(three_rate)) %>%
+  mutate(rank = row_number()) %>%
+  select(rank, team, status, three_rate)
+
+# Show top 5 and bottom 5 so readers can see the extremes of each group
+top_bottom <- bind_rows(
+  head(ranked, 5),
+  tibble(rank = NA, team = "...", status = NA, three_rate = NA),
+  tail(ranked, 5)
+)
+
+kable(
+  top_bottom,
+  digits    = 4,
+  col.names = c("Rank", "Team", "Status", "3PA / FGA"),
+  caption   = "Top 5 and bottom 5 NBA teams by share of shots from 3-point range."
+)
 ```
 
+## Graphical Summary 1: Boxplot with team-level points
+
+```{r fig-1, echo=FALSE, fig.width=6.5, fig.height=3.5, fig.align="center", fig.cap="Share of field goal attempts from 3-point range for 2024-25 NBA teams, by playoff status. Each dot is one team; boxes show the median and interquartile range."}
+ggplot(nba, aes(x = status, y = three_rate, fill = status)) +
+  geom_boxplot(
+    width = 0.5,
+    outlier.shape = NA,
+    alpha = 0.25,
+    color = "gray40"
+  ) +
+  geom_jitter(
+    aes(color = status),
+    width = 0.12,
+    height = 0,
+    size = 2.5,
+    alpha = 0.85
+  ) +
+  scale_fill_manual(values  = c("Non-playoff" = "#d1495b", "Playoff" = "#2e86ab")) +
+  scale_color_manual(values = c("Non-playoff" = "#d1495b", "Playoff" = "#2e86ab")) +
+  scale_y_continuous(labels = scales::number_format(accuracy = 0.01)) +
+  labs(
+    title    = "2024-25 NBA: Three-Point Shot Share by Playoff Status",
+    subtitle = "Each dot represents one team",
+    x        = NULL,
+    y        = "Share of shots from 3-point range (3PA / FGA)"
+  ) +
+  theme_minimal(base_size = 10) +
+  theme(
+    legend.position = "none",
+    plot.title      = element_text(face = "bold"),
+    panel.grid.minor = element_blank()
+  )
+```
+
+## Graphical Summary 2: Ranked horizontal bar chart
+
+```{r fig-2, echo=FALSE, fig.width=6.5, fig.height=5.0, fig.align="center", fig.cap="All 30 teams ranked by 3-point shot share, colored by playoff status. Dashed line marks the league mean."}
+league_mean <- mean(nba$three_rate)
+
+ggplot(
+  nba,
+  aes(x = three_rate, y = reorder(team, three_rate), fill = status)
+) +
+  geom_col(width = 0.75) +
+  geom_vline(
+    xintercept = league_mean,
+    linetype   = "dashed",
+    color      = "black",
+    linewidth  = 0.5
+  ) +
+  scale_fill_manual(
+    values = c("Non-playoff" = "#d1495b", "Playoff" = "#2e86ab"),
+    name   = NULL
+  ) +
+  scale_x_continuous(
+    limits = c(0.30, 0.56),
+    breaks = seq(0.30, 0.55, 0.05),
+    labels = scales::number_format(accuracy = 0.01)
+  ) +
+  labs(
+    title    = "2024-25 NBA Teams: 3-Point Shot Share, Ranked",
+    subtitle = paste0("Dashed line = league mean (", sprintf("%.3f", league_mean), ")"),
+    x        = "Share of shots from 3-point range (3PA / FGA)",
+    y        = NULL
+  ) +
+  theme_minimal(base_size = 9) +
+  theme(
+    legend.position = "bottom",
+    plot.title      = element_text(face = "bold"),
+    panel.grid.minor = element_blank()
+  )
+```
+
+# Conclusions
+
+The exploratory analysis does not support the initial intuition that 2024-25 playoff teams took a larger share of their shots from three-point range than non-playoff teams. The two groups look nearly identical at the center of the distribution: non-playoff teams averaged a 3PA/FGA ratio of about 0.422 while playoff teams averaged about 0.421, a difference of approximately 0.001, or roughly 0.1 percentage point. The medians are close as well (0.428 for non-playoff, 0.415 for playoff), with the non-playoff median actually slightly higher.
+
+What separates the two groups is **spread**, not location. Playoff teams are much more variable in their shot selection: their standard deviation (0.043) is more than 50% larger than that of non-playoff teams (0.028), and their range spans from the most three-happy team in the league, the Boston Celtics (0.536), all the way down to the least three-happy team, the Denver Nuggets (0.355). In contrast, every non-playoff team falls between 0.374 and 0.458. The ranked bar chart makes this visually clear: playoff teams are distributed across the entire league ordering rather than clustered at the top. Teams as strategically different as Boston and Denver both won 50-plus games, implying that there is no single correct amount of three-point shooting for a successful team.
+
+In the context of our research question, this suggests that *shot selection alone* is not what separates playoff teams from non-playoff teams in 2024-25. A team can be built around heavy three-point volume (Boston, Golden State, Cleveland) or around interior scoring (Denver, New York, Houston) and still make the playoffs; conversely, several non-playoff teams (Chicago, Utah, Phoenix) took plenty of threes without it translating to wins. This is consistent with the broader basketball-analytics view that the quality and context of shots, not just their location, is what drives team success.
+
+One secondary pattern is worth flagging as a direction for follow-up: the playoff group shot a noticeably higher three-point percentage than the non-playoff group (36.7% versus 35.2% on average). So while playoff teams do not appear to be shooting *more* threes, they may be *making* a greater share of the ones they take. We will not pursue this in the Part 1 exploratory phase, but it is a natural candidate for further investigation. In short, the data suggest that in the 2024-25 season, raw three-point volume does not distinguish playoff teams from non-playoff teams. The formal hypothesis test in Part 2 will quantify this impression.
+
+\newpage
+
+# References
+
+Land of Basketball. (2025). *2024-25 NBA regular season team rankings: Points per game*. Retrieved from <https://www.landofbasketball.com/team_rankings_by_year/2025_most_points_pg_rs.htm>
+
+Land of Basketball. (2025). *2024-25 NBA regular season team rankings: Most total 3-pointers made*. Retrieved from <https://www.landofbasketball.com/team_rankings_by_year/2025_most_3pointers_tot_rs.htm>
+
+Wikipedia contributors. (2025). *2025 NBA playoffs*. Wikipedia, The Free Encyclopedia. Retrieved from <https://en.wikipedia.org/wiki/2025_NBA_playoffs>
+
+## AI Attribution
+
+In accordance with University of Virginia guidelines on the use of generative AI, we disclose that Anthropic's Claude (Opus 4.6) was used to assist with (a) identifying and verifying the 2024-25 playoff field from published sources, (b) drafting and commenting the R code used in this report, and (c) drafting the prose of this report. All statistical computations were performed in R; the authors reviewed, edited, and verified the code, output, and written content, and are responsible for any errors.
