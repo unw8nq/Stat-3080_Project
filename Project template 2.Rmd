@@ -1,0 +1,238 @@
+---
+title: |
+  | Do NBA Playoff Teams Take More Three-Point Shots?
+  | A Hypothesis Test (Part 2)
+author: "Samuel Fuller and Sam Rudikoff"
+fontsize: 12pt
+geometry: margin=1in
+urlcolor: black
+output: pdf_document
+header-includes:
+- \usepackage{setspace}
+- \onehalfspacing
+editor_options: 
+  markdown: 
+    wrap: 72
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE, highlight = FALSE,
+                      message = FALSE, warning = FALSE,
+                      fig.align = "center")
+```
+
+```{r libs, echo=FALSE}
+# Packages used in this report.
+library(dplyr)
+library(ggplot2)
+library(knitr)
+
+# Read the team-level shooting data prepared in Part 1.
+nba <- read.csv("nba_2024_25_team_stats.csv", stringsAsFactors = FALSE)
+
+# Derived variable: share of field goal attempts that are 3-point attempts.
+nba$three_rate <- nba$three_pa_pg / nba$fga_pg
+
+# Convenience factor for plotting / grouping.
+nba$status <- factor(ifelse(nba$playoff == 1, "Playoff", "Non-playoff"),
+                     levels = c("Non-playoff", "Playoff"))
+
+# Split into the two groups used in the test.
+playoff_rate    <- nba$three_rate[nba$playoff == 1]
+nonplayoff_rate <- nba$three_rate[nba$playoff == 0]
+```
+
+**Repository URL:** <https://github.com/unw8nq/Stat-3080_Project>
+
+## Introduction
+
+Continuing the analysis introduced in Part 1, we ask whether the
+strategic shift toward the three-point shot is associated with making
+the NBA playoffs. Specifically: *Among NBA teams in the 2024–25 regular
+season, did teams that made the playoffs take a higher share of their
+field goal attempts from three-point range (3PA / FGA) than teams that
+did not?* The exploratory analysis showed that the two groups had nearly
+identical **centers** (means of 0.4209 for playoff teams and 0.4216 for
+non-playoff teams) but very different **spreads** (standard deviations
+of 0.043 vs. 0.028), with the most and least three-happy teams in the
+league both qualifying for the playoffs. That descriptive finding
+raised, but did not formally answer, the directional question of whether
+playoff teams shoot a *larger* share of threes. Part 2 conducts that
+formal test.
+
+## Methods
+
+**Population vs. sample.** Strictly speaking, the 30-team data set is
+the entire 2024–25 NBA league, so a hypothesis test is unusual. We
+follow the standard remedy of treating the 2024–25 season as one
+realization drawn from a broader **superpopulation** — the underlying
+league-wide shot-selection process produced by current rules, talent,
+and coaching philosophy. Under that framing, the 16 playoff teams and 14
+non-playoff teams are independent samples of league-wide team-strategy
+outcomes, and the difference of means becomes a meaningful target for
+inference.
+
+**Procedure.** We use the **Welch (unequal-variance) two-sample**
+$t$-test with the one-sided alternative
+$H_a:\ \mu_{\text{playoff}} > \mu_{\text{non-playoff}}$ at
+$\alpha = 0.05$. The Welch test is appropriate because (i) the parameter
+of interest is the difference in mean three-point shot share between two
+independent groups of teams, which is exactly what the research question
+asks, and (ii) the Part 1 exploratory analysis showed a clear difference
+in spread (playoff SD 0.043 vs. non-playoff SD 0.028, a \>50% gap),
+which violates the equal-variance assumption of the pooled $t$-test.
+Welch preserves nominal Type I error under unequal variances (Welch,
+1947; Delacre et al., 2017).
+
+### Assumption checks
+
+The Welch $t$-test requires (1) independence within and between groups
+and (2) approximately normally distributed data in each group.
+
+**Independence.** Each row is one franchise's full-season result, and
+the playoff / non-playoff groups are mutually exclusive subsets of the
+30 distinct franchises, so within- and between-group observations are
+independent.
+
+**Normality.** Because the groups are small ($n_1 = 16$, $n_2 = 14$), we
+cannot lean on a CLT argument. We assess normality graphically with
+group-level Q–Q plots (Figure 1). Methodological work establishes that
+Welch's $t$-test is robust to **moderate** departures from normality at
+sample sizes near these (Sawilowsky & Blair, 1992; Lumley et al., 2002),
+provided neither group is heavily skewed or contains extreme outliers.
+
+```{r qq, echo=FALSE, fig.width=6, fig.height=2.4, fig.cap="Normal Q--Q plots of three-point shot share by group. Points lie close to the reference line; the largest deviation is a single high-end point in the playoff group (Boston Celtics)."}
+ggplot(nba, aes(sample = three_rate)) +
+  stat_qq(size = 1.4) +
+  stat_qq_line(linewidth = 0.4) +
+  facet_wrap(~ status) +
+  labs(x = "Theoretical normal quantiles",
+       y = "Sample 3PA / FGA") +
+  theme_bw(base_size = 10)
+```
+
+The Q–Q plots fall close to the reference line for both groups. The
+non-playoff group is nearly linear. The playoff group is also
+approximately linear except for a single point in the upper-right tail —
+Boston (3PA/FGA = 0.536), which is one of the highest team three-rates
+ever recorded. With only one mildly extreme observation in a sample of
+16, the departure from normality is well within the range under which
+the Welch test is known to maintain the nominal Type I error rate
+(Sawilowsky & Blair, 1992).
+
+## Results
+
+```{r ttest, echo=TRUE}
+# Welch's two-sample t-test, one-sided: playoff > non-playoff.
+test_result <- t.test(playoff_rate, nonplayoff_rate,
+                      alternative = "greater",
+                      var.equal   = FALSE,
+                      conf.level  = 0.95)
+test_result
+```
+
+```{r summary, echo=FALSE}
+# Compact group summary for reference in prose.
+group_tbl <- nba |>
+  group_by(status) |>
+  summarise(n    = n(),
+            mean = round(mean(three_rate),    4),
+            sd   = round(sd(three_rate),      4),
+            .groups = "drop")
+kable(group_tbl,
+      caption = "Group means and standard deviations of 3PA / FGA, 2024-25 NBA.")
+```
+
+The observed difference in means is
+$\bar{x}_{\text{playoff}} - \bar{x}_{\text{non-playoff}}
+= 0.4209 - 0.4216 \approx -0.0007$, a difference of roughly **0.07
+percentage points in the wrong direction** for the alternative
+hypothesis. The Welch test statistic is $t = -0.053$ on
+$\mathrm{df} \approx 25.9$, yielding a one-sided $p$-value of about
+$0.52$. The 95% one-sided confidence interval for the mean difference is
+approximately $(-0.023,\ \infty)$, comfortably containing zero.
+
+**The test is not statistically significant** at the 0.05 level (or at
+any conventional level). We fail to reject $H_0$: the data provide no
+evidence that 2024–25 playoff teams took a higher share of their field
+goal attempts from three-point range than non-playoff teams.
+
+## Conclusions
+
+In plain language, the 2024–25 season provides **no statistical
+evidence** that NBA playoff teams shot a larger share of three-pointers
+than non-playoff teams. The two groups attempted essentially the same
+fraction of their shots from beyond the arc — about 42% — and the small
+observed gap actually pointed the other way. Confirming the Part 1
+intuition, *how often* a team shoots threes does not, on its own,
+distinguish playoff teams from non-playoff teams in this season; teams
+as different as Boston (53.6%) and Denver (35.5%) both made the
+playoffs.
+
+**Limitations.** First, the analysis covers a single season, so it
+speaks to 2024–25 specifically and not to any longer-run NBA trend;
+team-construction philosophies vary year to year. Second, the playoff /
+non-playoff split is a coarse binary that ignores seeding,
+regular-season record, and play-in placement, all of which carry
+strategic information. Third, the playoff group contains one notable
+upper-tail observation (Boston Celtics); although the Q–Q plot and
+methodological literature support Welch's robustness to this, more
+skewed seasons could weaken that justification. Fourth, the study
+examines an *association*, not a causal effect — even a significant
+difference would not show that shooting more threes *causes* a team to
+make the playoffs.
+
+**Generalizability.** Under the superpopulation framing, the conclusion
+generalizes to the current era of NBA basketball (post-2018 three-point
+boom), in which league-wide three-point rates have largely converged. It
+does not generalize to earlier eras with sharply different rules and
+shot profiles, nor to other levels of basketball (college,
+international) where shot-clock and three-point line distances differ. A
+natural follow-up — flagged in Part 1 — is whether playoff teams *make*
+a higher share of the threes they take, which a separate test on
+three-point percentage could address.
+
+\newpage
+
+## References
+
+Delacre, M., Lakens, D., & Leys, C. (2017). Why psychologists should by
+default use Welch's $t$-test instead of Student's $t$-test.
+*International Review of Social Psychology, 30*(1), 92-101.
+<https://doi.org/10.5334/irsp.82>
+
+Land of Basketball. (2025). *2024-25 NBA regular season team rankings:
+Points per game.*
+<https://www.landofbasketball.com/team_rankings_by_year/2025_most_points_pg_rs.htm>
+
+Land of Basketball. (2025). *2024-25 NBA regular season team rankings:
+Most total 3-pointers made.*
+<https://www.landofbasketball.com/team_rankings_by_year/2025_most_3pointers_tot_rs.htm>
+
+Lumley, T., Diehr, P., Emerson, S., & Chen, L. (2002). The importance of
+the normality assumption in large public health data sets. *Annual
+Review of Public Health, 23*(1), 151-169.
+<https://doi.org/10.1146/annurev.publhealth.23.100901.140546>
+
+Sawilowsky, S. S., & Blair, R. C. (1992). A more realistic look at the
+robustness and Type II error properties of the $t$ test to departures
+from population normality. *Psychological Bulletin, 111*(2), 352-360.
+<https://doi.org/10.1037/0033-2909.111.2.352>
+
+Welch, B. L. (1947). The generalization of "Student's" problem when
+several different population variances are involved. *Biometrika,
+34*(1-2), 28-35. <https://doi.org/10.1093/biomet/34.1-2.28>
+
+Wikipedia contributors. (2025). *2025 NBA playoffs.* Wikipedia, The Free
+Encyclopedia. <https://en.wikipedia.org/wiki/2025_NBA_playoffs>
+
+### AI Attribution
+
+In accordance with University of Virginia guidelines on the use of
+generative AI, we disclose that Anthropic's Claude (Opus 4.7) was used
+to assist with (a) drafting and commenting the R code used in this
+report, (b) drafting the prose of this report, and (c) advising on the
+choice and justification of the hypothesis testing procedure. All
+statistical computations were performed in R; the authors reviewed,
+edited, and verified the code, output, and written content, and are
+responsible for any errors.
